@@ -1,0 +1,283 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>IRON RIDGE — 3D Tactical Sniper</title>
+  <link rel="stylesheet" href="/src/style.css" />
+</head>
+<body>
+  <canvas id="game-canvas"></canvas>
+
+  <!-- Thermal / Night Optic Post Tint -->
+  <div id="thermal-overlay" class="hidden"></div>
+
+  <!-- Suppression & Damage Vignette -->
+  <div id="damage-vignette"></div>
+
+  <!-- Optical Sniper Scope Overlay -->
+  <div id="scope-overlay" class="hidden">
+    <div class="scope-lens">
+      <svg id="scope-reticle" viewBox="0 0 1000 1000" preserveAspectRatio="xMidYMid meet">
+        <!-- Outer thick stadia posts -->
+        <line x1="60" y1="500" x2="360" y2="500" stroke="#0c0f0e" stroke-width="5" />
+        <line x1="640" y1="500" x2="940" y2="500" stroke="#0c0f0e" stroke-width="5" />
+        <line x1="500" y1="640" x2="500" y2="940" stroke="#0c0f0e" stroke-width="5" />
+        <line x1="500" y1="60" x2="500" y2="320" stroke="#0c0f0e" stroke-width="3" />
+
+        <!-- Fine central crosshair -->
+        <line x1="360" y1="500" x2="640" y2="500" stroke="rgba(12,15,14,0.88)" stroke-width="1.6" />
+        <line x1="500" y1="320" x2="500" y2="640" stroke="rgba(12,15,14,0.88)" stroke-width="1.6" />
+
+        <!-- Illuminated tactical center dot & chevron -->
+        <circle id="reticle-center-dot" cx="500" cy="500" r="2.6" fill="#ff3b30" />
+        <polyline points="491,512 500,502 509,512" fill="none" stroke="#ff3b30" stroke-width="1.8" opacity="0.85" />
+
+        <!-- Mil-Dots Horizontal (each 22px = 1 MIL) -->
+        <g id="mil-dots-h" fill="#0c0f0e">
+          <circle cx="390" cy="500" r="2.2" /><circle cx="412" cy="500" r="2.2" />
+          <circle cx="434" cy="500" r="2.2" /><circle cx="456" cy="500" r="2.2" />
+          <circle cx="478" cy="500" r="2.2" />
+          <circle cx="522" cy="500" r="2.2" /><circle cx="544" cy="500" r="2.2" />
+          <circle cx="566" cy="500" r="2.2" /><circle cx="588" cy="500" r="2.2" />
+          <circle cx="610" cy="500" r="2.2" />
+        </g>
+
+        <!-- Mil-Dots Vertical + Windage Christmas Tree -->
+        <g id="mil-dots-v" stroke="rgba(12,15,14,0.85)" stroke-width="1.4" fill="#0c0f0e">
+          <circle cx="500" cy="368" r="2.2" /><circle cx="500" cy="390" r="2.2" />
+          <circle cx="500" cy="412" r="2.2" /><circle cx="500" cy="434" r="2.2" />
+          <circle cx="500" cy="456" r="2.2" /><circle cx="500" cy="478" r="2.2" />
+
+          <circle cx="500" cy="522" r="2.2" /><line x1="484" y1="522" x2="516" y2="522" />
+          <circle cx="500" cy="544" r="2.2" /><line x1="474" y1="544" x2="526" y2="544" />
+          <circle cx="500" cy="566" r="2.2" /><line x1="464" y1="566" x2="536" y2="566" />
+          <circle cx="500" cy="588" r="2.2" /><line x1="454" y1="588" x2="546" y2="588" />
+          <circle cx="500" cy="610" r="2.2" /><line x1="444" y1="610" x2="556" y2="610" />
+        </g>
+
+        <!-- Stadiametric Rangefinder Box (Bottom Left inside optic) -->
+        <g stroke="rgba(12,15,14,0.8)" stroke-width="1.5" fill="rgba(12,15,14,0.8)" font-family="monospace" font-size="13">
+          <line x1="180" y1="660" x2="290" y2="660" />
+          <path d="M180,654 Q235,610 290,590" fill="none" />
+          <line x1="180" y1="654" x2="180" y2="664" />
+          <line x1="215" y1="628" x2="215" y2="660" />
+          <line x1="252" y1="607" x2="252" y2="660" />
+          <line x1="290" y1="590" x2="290" y2="660" />
+          <text x="176" y="678">1</text>
+          <text x="211" y="678">2</text>
+          <text x="248" y="678">3</text>
+          <text x="286" y="678">4</text>
+        </g>
+
+        <!-- Ballistic Lead Indicator (updates live based on wind/drop) -->
+        <circle id="ballistic-hint" cx="500" cy="500" r="4" fill="none" stroke="rgba(255, 200, 60, 0.55)" stroke-width="1.2" stroke-dasharray="2 2" />
+      </svg>
+
+      <!-- Scope Digital Readout -->
+      <div class="scope-telemetry scope-top">
+        <span id="scope-mag">8.0x</span>
+        <span class="sep">|</span>
+        <span id="scope-zero">ZERO 200m</span>
+        <span class="sep">|</span>
+        <span id="scope-mode">OPTIC: DAY</span>
+      </div>
+
+      <div class="scope-telemetry scope-bottom">
+        <span id="scope-dist">DIST: ---m</span>
+        <span class="sep">|</span>
+        <span id="scope-wind">WIND: 0.0 m/s</span>
+      </div>
+
+      <div class="scope-breath-wrap">
+        <div class="scope-breath-label">STEADY</div>
+        <div class="scope-breath-track">
+          <div id="scope-breath-fill"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Unscoped Dynamic Reticle -->
+  <div id="hip-crosshair">
+    <span class="ch-line ch-top"></span>
+    <span class="ch-line ch-bottom"></span>
+    <span class="ch-line ch-left"></span>
+    <span class="ch-line ch-right"></span>
+    <span class="ch-dot"></span>
+  </div>
+
+  <!-- Hitmarker -->
+  <div id="hitmarker" class="hidden">
+    <span class="hm-1"></span><span class="hm-2"></span>
+    <span class="hm-3"></span><span class="hm-4"></span>
+  </div>
+
+  <!-- Tactical HUD -->
+  <div id="hud" class="hidden">
+    <div class="hud-top-left panel">
+      <div class="mission-tag" id="hud-mission-name">OP: IRON RIDGE</div>
+      <div class="objectives-list" id="hud-objectives"></div>
+      <div class="stats-row">
+        <span>SCORE <strong id="hud-score">0</strong></span>
+        <span>MAX SHOT <strong id="hud-longest">0m</strong></span>
+        <span>HOSTILES <strong id="hud-enemies">0</strong></span>
+      </div>
+    </div>
+
+    <div class="hud-top-right panel">
+      <div class="alert-badge" id="hud-alert">UNDETECTED</div>
+      <div class="wind-row">
+        <div class="wind-compass">
+          <div id="wind-arrow">▲</div>
+        </div>
+        <div>
+          <div class="label-xs">CROSSWIND</div>
+          <div class="val-sm" id="hud-wind">2.4 m/s</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="hud-bottom-left panel">
+      <div class="bar-row">
+        <span class="label-xs">ARMOR / HP</span>
+        <div class="bar-track"><div id="hp-fill" class="bar-fill hp"></div></div>
+        <span class="val-xs" id="hp-text">100</span>
+      </div>
+      <div class="bar-row">
+        <span class="label-xs">LUNG STEADY</span>
+        <div class="bar-track"><div id="breath-fill" class="bar-fill breath"></div></div>
+        <span class="val-xs" id="stance-text">STAND</span>
+      </div>
+      <div class="sound-status" id="sound-status">AUDIO: RIDGE WIND &amp; TACTICAL AMBIENCE</div>
+    </div>
+
+    <div class="hud-bottom-right panel">
+      <div class="weapon-name" id="hud-weapon-name">M24 SWS · 7.62mm SUPPRESSED</div>
+      <div class="ammo-row">
+        <span class="ammo-mag" id="hud-ammo-mag">5</span>
+        <span class="ammo-sep">/</span>
+        <span class="ammo-res" id="hud-ammo-res">25</span>
+        <span class="zero-pill" id="hud-zero-pill">ZERO 200m</span>
+      </div>
+      <div class="controls-mini">
+        <span>RMB</span> Scope · <span>Wheel</span> Zoom · <span>Shift</span> Breath · <span>Q/E</span> Zero · <span>T</span> Thermal · <span>1/2</span> Rifle · <span>R</span> Reload
+      </div>
+    </div>
+
+    <!-- Kill / Event Feed -->
+    <div id="kill-feed"></div>
+
+    <!-- Ballistic Kill Cam Banner -->
+    <div id="killcam-banner" class="hidden">
+      <div class="kc-title">BALLISTIC IMPACT CAM</div>
+      <div class="kc-sub" id="kc-sub">275m · HEADSHOT · WIND +3.1 m/s</div>
+    </div>
+
+    <!-- Reloading / Warning Prompt -->
+    <div id="center-prompt" class="hidden"></div>
+  </div>
+
+  <!-- Mission Briefing / Pause / Controls Menu -->
+  <div id="menu-overlay">
+    <div class="menu-card">
+      <div class="menu-badge">REAL-TIME 3D BALLISTIC SIMULATION</div>
+      <h1>IRON RIDGE</h1>
+      <p class="menu-subtitle">
+        Overlook a fortified canyon outpost from the sniper ridge. Compensate for bullet drop, real-time crosswind, breathing sway, and speed-of-sound acoustics.
+      </p>
+
+      <div class="menu-grid">
+        <div class="menu-section">
+          <h3>SELECT OPERATION</h3>
+          <div class="mission-cards" id="mission-selector">
+            <button class="mission-btn active" data-mission="0">
+              <div class="m-title">01 · DAWN OVERWATCH</div>
+              <div class="m-desc">Clear 8 compound sentries &amp; sabotage 2 fuel generators. Moderate crosswind.</div>
+            </button>
+            <button class="mission-btn" data-mission="1">
+              <div class="m-title">02 · CANYON STORM</div>
+              <div class="m-desc">11 armored patrols in heavy shifting canyon gusts. Long-range 220m–360m shots.</div>
+            </button>
+            <button class="mission-btn" data-mission="2">
+              <div class="m-title">03 · BLACKOUT PROTOCOL</div>
+              <div class="m-desc">Twilight stealth op. Use Thermal FLIR [T] &amp; suppressed fire before alarm triggers.</div>
+            </button>
+          </div>
+
+          <h3 style="margin-top: 16px;">PC CONTROLS</h3>
+          <div class="controls-grid">
+            <div><kbd>Mouse</kbd> Aim / Look</div>
+            <div><kbd>LMB</kbd> Fire Round</div>
+            <div><kbd>RMB</kbd> Scope ADS</div>
+            <div><kbd>Scroll</kbd> Zoom (4x–16x)</div>
+            <div><kbd>WASD</kbd> Reposition</div>
+            <div><kbd>Shift</kbd> Hold Breath</div>
+            <div><kbd>C / Ctrl</kbd> Crouch Stance</div>
+            <div><kbd>Q / E</kbd> Zero 100–400m</div>
+            <div><kbd>R</kbd> Reload</div>
+            <div><kbd>T / N</kbd> Thermal Optic</div>
+            <div><kbd>1 / 2</kbd> Switch Rifle</div>
+            <div><kbd>F</kbd> Laser Ping</div>
+            <div><kbd>M</kbd> Mute Audio</div>
+            <div><kbd>P / Esc</kbd> Pause / Settings</div>
+          </div>
+        </div>
+
+        <div class="menu-section">
+          <h3>TACTICAL SETTINGS</h3>
+          <div class="setting-row">
+            <label>Mouse Sensitivity <span id="val-sens">1.0</span></label>
+            <input type="range" id="opt-sens" min="0.3" max="2.5" step="0.1" value="1.0" />
+          </div>
+          <div class="setting-row">
+            <label>Scope Sensitivity <span id="val-scope-sens">0.7</span></label>
+            <input type="range" id="opt-scope-sens" min="0.2" max="1.8" step="0.1" value="0.7" />
+          </div>
+          <div class="setting-row">
+            <label>Audio Volume <span id="val-vol">85%</span></label>
+            <input type="range" id="opt-vol" min="0" max="100" step="5" value="85" />
+          </div>
+          <div class="setting-row toggle-row">
+            <label for="opt-ads-toggle">Right-Click Toggle Scope</label>
+            <input type="checkbox" id="opt-ads-toggle" checked />
+          </div>
+          <div class="setting-row toggle-row">
+            <label for="opt-invert-y">Invert Mouse Y</label>
+            <input type="checkbox" id="opt-invert-y" />
+          </div>
+          <div class="setting-row toggle-row">
+            <label for="opt-killcam">Ballistic Slow-Mo Kill Cam</label>
+            <input type="checkbox" id="opt-killcam" checked />
+          </div>
+
+          <div class="asset-credits">
+            3D Assets: Soldier &amp; Precision Rifle GLBs + PolyHaven CC0 PBR Props, Terrain &amp; HDRI · Unique Procedural Web Audio Soundscape
+          </div>
+        </div>
+      </div>
+
+      <div class="menu-actions">
+        <button id="btn-deploy" class="btn-primary">DEPLOY TO SNIPER RIDGE</button>
+        <button id="btn-resume" class="btn-primary hidden">RESUME OPERATION</button>
+        <button id="btn-restart" class="btn-secondary hidden">RESTART MISSION</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Mission Complete / Failed Modal -->
+  <div id="end-overlay" class="hidden">
+    <div class="menu-card end-card">
+      <div class="menu-badge" id="end-badge">OPERATION COMPLETE</div>
+      <h1 id="end-title">COMPOUND NEUTRALIZED</h1>
+      <div class="end-stats" id="end-stats"></div>
+      <div class="menu-actions">
+        <button id="btn-next-mission" class="btn-primary">NEXT OPERATION</button>
+        <button id="btn-replay" class="btn-secondary">REPLAY</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>
